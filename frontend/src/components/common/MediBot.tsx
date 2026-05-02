@@ -1,0 +1,308 @@
+import { useRef, useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Send, X, Bot, Loader2 } from 'lucide-react';
+import { sendMessage } from '@/services/chat.service';
+import { getFromSession, saveToSession } from '@/utils/storage';
+import { useNavigate } from '@tanstack/react-router';
+
+const MESSAGES_KEY = 'medibot_messages';
+const SESSION_KEY = 'medibot_session_id';
+
+export default function MediBot() {
+  const navigate = useNavigate();
+  
+  const [sessionId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const existing = getFromSession<string>(SESSION_KEY);
+    if (existing) return existing;
+    const newId = crypto.randomUUID();
+    saveToSession(SESSION_KEY, newId);
+    return newId;
+  });
+
+  const [messages, setMessages] = useState<any[]>(() => {
+    if (typeof window === 'undefined') return [];
+    return getFromSession<any[]>(MESSAGES_KEY) || [
+      {
+        role: 'bot',
+        text: "Hi! I'm MediBot. Ask me about medicine side effects, interactions, or generic alternatives.",
+      },
+    ];
+  });
+  
+  const [input, setInput] = useState('');
+  const [botTyping, setBotTyping] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    saveToSession(MESSAGES_KEY, messages);
+  }, [messages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, botTyping]);
+
+  const handleClose = () => {
+    navigate({ search: (prev: any) => ({ ...prev, bot: undefined }) });
+  };
+
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = ''; };
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  const handleSend = async () => {
+    if (!input.trim() || botTyping) return;
+    const userMsg = input.trim();
+    setInput('');
+    setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
+    setBotTyping(true);
+
+    try {
+      const res = await sendMessage(userMsg, sessionId);
+      const botReply = res.data?.reply || res.data?.answer || res.response || 'Sorry, I could not find information on that.';
+      setMessages(prev => [...prev, { role: 'bot', text: botReply }]);
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'bot', text: 'Service temporarily unavailable. Please consult your doctor.' }]);
+    } finally {
+      setBotTyping(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-end">
+      {/* ── BACKDROP ── */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={handleClose}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: 'rgba(0, 0, 0, 0.65)',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
+        }}
+      />
+
+      {/* ── PANEL ── */}
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+        style={{
+          position: 'relative',
+          zIndex: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          height: '85dvh',
+          maxHeight: '720px',
+          width: '100%',
+          maxWidth: '42rem', // max-w-2xl
+          backgroundColor: 'var(--color-surface)',
+          borderTop: '1px solid var(--color-border)',
+          borderTopLeftRadius: '32px',
+          borderTopRightRadius: '32px',
+          boxShadow: '0 -8px 40px rgba(0,0,0,0.3)',
+          overflow: 'hidden',
+        }}
+      >
+        {/* Drag Handle */}
+        <div className="flex w-full justify-center py-4 shrink-0">
+          <div style={{ width: '40px', height: '4px', borderRadius: '999px', background: 'var(--color-border)' }} />
+        </div>
+
+        {/* Header */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '12px 24px',
+          borderBottom: '1px solid var(--color-divider)',
+          background: 'var(--color-surface)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '12px',
+              background: 'var(--color-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+              <Bot size={20} color="white" />
+            </div>
+            <div>
+              <p style={{ margin: 0, fontWeight: 900, fontSize: '16px', color: 'var(--color-text)' }}>MediBot AI</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                <p style={{ margin: 0, fontSize: '10px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-primary)' }}>
+                  Online Assistant
+                </p>
+              </div>
+            </div>
+          </div>
+          <button onClick={handleClose} style={{
+            background: 'var(--color-surface-offset)',
+            border: 'none',
+            borderRadius: '50%',
+            width: '32px',
+            height: '32px',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--color-text-muted)',
+          }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Messages */}
+        <div style={{
+          flex: 1,
+          overflowY: 'auto',
+          background: 'var(--color-bg)',
+          padding: '24px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+        }} className="no-scrollbar">
+          {messages.map((msg, i) => (
+            <div key={i} style={{
+              display: 'flex',
+              justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+              alignItems: 'flex-end',
+              gap: '8px',
+            }}>
+              {msg.role === 'bot' && (
+                <div style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  background: 'var(--color-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}>
+                  <Bot size={14} color="white" />
+                </div>
+              )}
+              <div style={{
+                maxWidth: '82%',
+                padding: '12px 18px',
+                fontSize: '14px',
+                lineHeight: '1.6',
+                borderRadius: msg.role === 'user' ? '20px 20px 4px 20px' : '20px 20px 20px 4px',
+                background: msg.role === 'user' ? 'var(--color-primary)' : 'var(--color-surface)',
+                color: msg.role === 'user' ? 'white' : 'var(--color-text)',
+                border: msg.role === 'bot' ? '1px solid var(--color-border)' : 'none',
+                boxShadow: 'var(--shadow-sm)',
+              }}>
+                {msg.text}
+              </div>
+            </div>
+          ))}
+
+          {botTyping && (
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
+              <div style={{ width: '28px', height: '28px', borderRadius: '8px', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Bot size={14} color="white" />
+              </div>
+              <div style={{
+                padding: '14px 20px',
+                borderRadius: '20px 20px 20px 4px',
+                background: 'var(--color-surface)',
+                border: '1px solid var(--color-border)',
+                display: 'flex',
+                gap: '4px',
+              }}>
+                <span className="typing-dot" style={{ animationDelay: '0ms' }} />
+                <span className="typing-dot" style={{ animationDelay: '160ms' }} />
+                <span className="typing-dot" style={{ animationDelay: '320ms' }} />
+              </div>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Input */}
+        <div style={{
+          padding: '20px 24px',
+          paddingBottom: 'calc(24px + env(safe-area-inset-bottom))',
+          background: 'var(--color-surface)',
+          borderTop: '1px solid var(--color-divider)',
+        }}>
+          <form
+            onSubmit={(e) => { e.preventDefault(); handleSend(); }}
+            style={{ display: 'flex', gap: '12px', alignItems: 'center' }}
+          >
+            <input
+              ref={inputRef}
+              autoFocus
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask about any medicine..."
+              style={{
+                flex: 1,
+                borderRadius: '999px',
+                border: '1px solid var(--color-border)',
+                background: 'var(--color-surface-offset)',
+                padding: '14px 20px',
+                fontSize: '14px',
+                outline: 'none',
+                color: 'var(--color-text)',
+              }}
+              disabled={botTyping}
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || botTyping}
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '50%',
+                background: input.trim() ? 'var(--color-primary)' : 'var(--color-surface-offset)',
+                color: input.trim() ? 'white' : 'var(--color-text-faint)',
+                border: 'none',
+                cursor: input.trim() ? 'pointer' : 'default',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                transition: 'all 200ms ease',
+                transform: input.trim() ? 'scale(1)' : 'scale(0.95)',
+              }}
+            >
+              {botTyping ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+            </button>
+          </form>
+          <p style={{
+            margin: '12px 0 0',
+            textAlign: 'center',
+            fontSize: '10px',
+            fontWeight: 900,
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+            opacity: 0.4,
+            color: 'var(--color-text-muted)',
+          }}>
+            Always consult a professional doctor
+          </p>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

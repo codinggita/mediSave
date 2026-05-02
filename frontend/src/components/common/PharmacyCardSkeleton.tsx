@@ -1,0 +1,18 @@
+﻿/**
+ * PharmacyCard skeleton ΓÇö matches PharmacyCard layout exactly.
+ */
+export default function PharmacyCardSkeleton() {
+  return (
+    <div className="rounded-xl bg-white p-3 shadow-sm">
+      <div className="flex items-center gap-3">
+        <div className="h-10 w-10 shrink-0 rounded-full shimmer" />
+        <div className="flex-1 space-y-1.5">
+          <div className="h-4 w-1/2 rounded shimmer" />
+          <div className="h-3 w-1/3 rounded shimmer" />
+          <div className="h-3 w-2/5 rounded shimmer" />
+        </div>
+        <div className="h-8 w-24 shrink-0 rounded-full shimmer" />
+      </div>
+    </div>
+  );
+}
